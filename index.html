@@ -7,6 +7,8 @@
   
   <!-- Leaflet CSS -->
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <!-- osmtogeojson untuk konversi batas asli OpenStreetMap -->
+  <script src="https://unpkg.com/osmtogeojson@3.0.0-beta.5/osmtogeojson.js"></script>
   
   <style>
     * { box-sizing: border-box; }
@@ -28,7 +30,7 @@
       border-radius: 10px;
       line-height: 1.5;
       color: #1e293b;
-      max-width: 280px;
+      max-width: 290px;
       border-left: 5px solid #2563eb;
     }
     .info-panel h4 {
@@ -36,13 +38,14 @@
       color: #1e3a8a;
       font-size: 16px;
     }
-    /* Kontrol Filter Kecamatan */
+    /* Kontrol Filter & Upload */
     .filter-box {
       background: rgba(255, 255, 255, 0.96);
       padding: 10px 12px;
       border-radius: 10px;
       box-shadow: 0 4px 12px rgba(0,0,0,0.15);
       margin-top: 10px;
+      max-width: 290px;
     }
     .filter-box select {
       width: 100%;
@@ -53,7 +56,6 @@
       color: #334155;
       outline: none;
     }
-    /* Status Loading */
     #status-badge {
       margin-top: 8px;
       font-size: 12px;
@@ -62,6 +64,18 @@
       background: #eff6ff;
       color: #1d4ed8;
       border: 1px solid #bfdbfe;
+    }
+    .upload-area {
+      margin-top: 8px;
+      padding-top: 8px;
+      border-top: 1px solid #e2e8f0;
+      font-size: 11px;
+      color: #475569;
+    }
+    .upload-area input[type="file"] {
+      margin-top: 4px;
+      width: 100%;
+      font-size: 11px;
     }
     /* Label Nama Kecamatan di Peta */
     .kecamatan-label {
@@ -161,9 +175,9 @@
       return palette[Math.abs(hash) % palette.length];
     }
 
-    // Ekstrak nama kecamatan dari berbagai format properti GeoJSON Indonesia
     function getNamaKecamatan(props) {
-      return props.WADMKC || props.NAMOBJ || props.district || props.kecamatan || props.NAME_3 || props.name || "Wilayah";
+      let raw = props.WADMKC || props.NAMOBJ || props.name || props.district || props.kecamatan || props.NAME_3 || "Wilayah";
+      return raw.replace(/^Kecamatan\s+/i, '').trim();
     }
 
     function styleWilayah(feature) {
@@ -193,7 +207,11 @@
       });
       filterDiv.innerHTML = `
         <select id="pilih-kecamatan">${optionsHTML}</select>
-        <div id="status-badge">Memuat batas wilayah kecamatan...</div>
+        <div id="status-badge">Mengambil batas wilayah dari OpenStreetMap...</div>
+        <div class="upload-area">
+          Atau muat file GeoJSON lokal (.geojson/.json):
+          <input type="file" id="upload-geojson" accept=".geojson,.json" />
+        </div>
       `;
       
       L.DomEvent.disableClickPropagation(container);
@@ -203,11 +221,11 @@
     info.update = function (props) {
       if (props) {
         const nama = getNamaKecamatan(props);
-        const kode = props.KDEPUM || props.KDCPUM || props.district_code || props.CC_3 || '32.14';
+        const kode = props.KDEPUM || props.KDCPUM || props['ref:bps'] || '32.14';
         this._div.innerHTML = `
           <h4>Kabupaten Purwakarta</h4>
           <strong>Kecamatan ${nama}</strong><br>
-          <span style="font-size:12px; color:#64748b;">Kode Wilayah: ${kode}</span>
+          <span style="font-size:12px; color:#64748b;">Kode / ID: ${kode}</span>
         `;
       } else {
         this._div.innerHTML = `
@@ -228,7 +246,7 @@
         weight: 3.5,
         color: '#0f172a',
         dashArray: '',
-        fillOpacity: 0.7
+        fillOpacity: 0.72
       });
       layer.bringToFront();
       info.update(layer.feature.properties);
@@ -245,7 +263,7 @@
 
     function onEachFeature(feature, layer) {
       const nama = getNamaKecamatan(feature.properties);
-      layerMap[nama.toLowerCase().trim()] = layer;
+      layerMap[nama.toLowerCase()] = layer;
 
       layer.bindPopup(`
         <div style="text-align:center;">
@@ -267,7 +285,7 @@
       });
     }
 
-    // Event saat pengguna memilih kecamatan dari dropdown
+    // Event Dropdown Pilih Kecamatan
     document.addEventListener('change', function(e) {
       if (e.target && e.target.id === 'pilih-kecamatan') {
         const val = e.target.value;
@@ -278,14 +296,23 @@
           info.update(targetLayer.feature.properties);
         }
       }
+      
+      // Event Upload File GeoJSON Manual
+      if (e.target && e.target.id === 'upload-geojson') {
+        const file = e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = function(event) {
+          try {
+            const json = JSON.parse(event.target.result);
+            tampilkanLayer(json, `Memuat file: ${file.name}`);
+          } catch (err) {
+            setStatus('Format file GeoJSON tidak valid', false);
+          }
+        };
+        reader.readAsText(file);
+      }
     });
-
-    // 7. Daftar Sumber GeoJSON Kecamatan Indonesia (Dengan Sistem Cadangan Otomatis)
-    const sumberData = [
-      'purwakarta_kecamatan.geojson', // 1. Cek file lokal di repo Anda dulu
-      'https://raw.githubusercontent.com/ans-4175/peta-indonesia-geojson/master/indonesia-kecamatan.geojson', // 2. Dataset Kecamatan Nasional
-      'https://raw.githubusercontent.com/superpikar/indonesia-geojson/master/indonesia-province-simple.json' // 3. Cadangan
-    ];
 
     function setStatus(pesan, sukses = true) {
       const badge = document.getElementById('status-badge');
@@ -296,74 +323,77 @@
       badge.style.borderColor = sukses ? '#a7f3d0' : '#fecaca';
     }
 
-    // Filter khusus fitur wilayah Kabupaten Purwakarta
-    function filterPurwakarta(geojson) {
-      if (!geojson || !geojson.features) return null;
-      
-      const filtered = geojson.features.filter(f => {
-        const p = f.properties || {};
-        const kab = (p.WADMKK || p.NAMOBJ_KAB || p.regency || p.NAME_2 || p.kabupaten || '').toString().toLowerCase();
-        const kode = (p.KDPKAB || p.KDCPUM || p.regency_code || p.CC_3 || '').toString();
-        const kec = getNamaKecamatan(p).toLowerCase().trim();
-
-        // Cocokkan berdasarkan nama kabupaten "purwakarta" atau kode BPS "3214" / "32.14"
-        if (kab.includes('purwakarta') || kode.startsWith('3214') || kode.startsWith('32.14')) {
-          return true;
-        }
-        // Jika metadata kabupaten kosong, cocokkan dengan daftar 17 kecamatan Purwakarta
-        if (!kab && daftarKecamatan.map(k => k.toLowerCase()).includes(kec)) {
-          return true;
-        }
-        return false;
-      });
-
-      return filtered.length > 0 ? { type: 'FeatureCollection', features: filtered } : null;
-    }
-
-    async function muatPetaPurwakarta() {
-      // Coba ambil dari file lokal terlebih dahulu
-      try {
-        const resLokal = await fetch('purwakarta_kecamatan.geojson');
-        if (resLokal.ok) {
-          const dataLokal = await resLokal.json();
-          tampilkanLayer(dataLokal, 'Data lokal dimuat');
-          return;
-        }
-      } catch (e) {}
-
-      // Jika belum ada file lokal, ambil dari dataset GeoJSON publik dan filter Kab. Purwakarta
-      const urls = [
-        'https://raw.githubusercontent.com/ans-4175/peta-indonesia-geojson/master/indonesia-kecamatan.geojson',
-        'https://raw.githubusercontent.com/Alf-Anas/batas-administrasi-indonesia/main/Kecamatan_Indonesia.geojson'
-      ];
-
-      for (const url of urls) {
-        try {
-          const res = await fetch(url);
-          if (!res.ok) continue;
-          const rawData = await res.json();
-          const dataPurwakarta = filterPurwakarta(rawData);
-          
-          if (dataPurwakarta && dataPurwakarta.features.length > 0) {
-            tampilkanLayer(dataPurwakarta, `Berhasil memuat ${dataPurwakarta.features.length} kecamatan`);
-            return;
-          }
-        } catch (err) {
-          console.warn('Gagal mengambil dari:', url);
-        }
-      }
-
-      setStatus('Gagal memuat batas otomatis. Unggah file purwakarta_kecamatan.geojson', false);
-    }
-
     function tampilkanLayer(data, pesanStatus) {
+      if (geojsonLayer) {
+        map.removeLayer(geojsonLayer);
+      }
       geojsonLayer = L.geoJSON(data, {
+        filter: function(feature) {
+          // Hanya gambar poligon/multipoligon (abaikan titik node tunggal)
+          return feature.geometry && (feature.geometry.type === 'Polygon' || feature.geometry.type === 'MultiPolygon');
+        },
         style: styleWilayah,
         onEachFeature: onEachFeature
       }).addTo(map);
       
-      map.fitBounds(geojsonLayer.getBounds());
-      setStatus(pesanStatus, true);
+      if (geojsonLayer.getLayers().length > 0) {
+        map.fitBounds(geojsonLayer.getBounds());
+        setStatus(pesanStatus, true);
+      } else {
+        setStatus('Poligon tidak ditemukan dalam data', false);
+      }
+    }
+
+    // 7. Mengambil Data Batas Kecamatan Kab. Purwakarta Langsung dari OpenStreetMap (Overpass API)
+    async function muatPetaPurwakarta() {
+      // Cek dulu apakah ada file purwakarta_kecamatan.geojson di repo GitHub Anda
+      try {
+        const resLokal = await fetch('purwakarta_kecamatan.geojson');
+        if (resLokal.ok) {
+          const dataLokal = await resLokal.json();
+          tampilkanLayer(dataLokal, 'Berhasil memuat file lokal');
+          return;
+        }
+      } catch (e) {}
+
+      // Query Overpass API resmi OpenStreetMap untuk admin_level=6 (Kecamatan) di Kabupaten Purwakarta
+      const overpassQuery = `
+        [out:json][timeout:25];
+        area["name"="Purwakarta"]["admin_level"="5"]->.kab;
+        (
+          relation(area.kab)["boundary"="administrative"]["admin_level"="6"];
+        );
+        out geom;
+      `;
+
+      const overpassServers = [
+        'https://overpass-api.de/api/interpreter',
+        'https://overpass.kumi.systems/api/interpreter'
+      ];
+
+      for (const server of overpassServers) {
+        try {
+          const response = await fetch(server, {
+            method: 'POST',
+            body: 'data=' + encodeURIComponent(overpassQuery)
+          });
+          if (!response.ok) continue;
+          
+          const osmData = await response.json();
+          // Konversi format OSM ke GeoJSON
+          const geojsonData = osmtogeojson(osmData);
+          
+          if (geojsonData && geojsonData.features && geojsonData.features.length > 0) {
+            const jumlah = geojsonData.features.filter(f => f.geometry.type.includes('Polygon')).length;
+            tampilkanLayer(geojsonData, `Berhasil memuat ${jumlah} batas kecamatan`);
+            return;
+          }
+        } catch (err) {
+          console.warn('Mencoba server Overpass berikutnya...', err);
+        }
+      }
+
+      setStatus('Koneksi ke server OSM sibuk. Silakan muat ulang halaman atau pilih file GeoJSON.', false);
     }
 
     muatPetaPurwakarta();
