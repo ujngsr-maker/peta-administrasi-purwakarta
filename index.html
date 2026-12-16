@@ -9,46 +9,89 @@
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   
   <style>
+    * { box-sizing: border-box; }
     body, html {
       margin: 0;
       padding: 0;
       height: 100%;
-      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
     }
     #map {
       width: 100%;
       height: 100vh;
     }
+    /* Panel Informasi */
     .info-panel {
-      padding: 10px 14px;
-      background: rgba(255, 255, 255, 0.95);
-      box-shadow: 0 2px 10px rgba(0,0,0,0.2);
-      border-radius: 8px;
+      padding: 12px 16px;
+      background: rgba(255, 255, 255, 0.96);
+      box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+      border-radius: 10px;
       line-height: 1.5;
-      color: #333;
-      max-width: 260px;
+      color: #1e293b;
+      max-width: 280px;
+      border-left: 5px solid #2563eb;
     }
     .info-panel h4 {
-      margin: 0 0 5px;
+      margin: 0 0 4px;
       color: #1e3a8a;
-      font-size: 15px;
+      font-size: 16px;
     }
-    .legend {
-      line-height: 20px;
-      color: #555;
-      background: rgba(255, 255, 255, 0.95);
-      padding: 10px 14px;
-      border-radius: 8px;
-      box-shadow: 0 2px 10px rgba(0,0,0,0.2);
+    /* Kontrol Filter Kecamatan */
+    .filter-box {
+      background: rgba(255, 255, 255, 0.96);
+      padding: 10px 12px;
+      border-radius: 10px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+      margin-top: 10px;
+    }
+    .filter-box select {
+      width: 100%;
+      padding: 6px 8px;
+      border-radius: 6px;
+      border: 1px solid #cbd5e1;
       font-size: 13px;
+      color: #334155;
+      outline: none;
     }
-    .legend i {
+    /* Label Nama Kecamatan di Peta */
+    .kecamatan-label {
+      background: transparent;
+      border: none;
+      box-shadow: none;
+      font-weight: 700;
+      font-size: 11px;
+      color: #0f172a;
+      text-shadow: 1px 1px 2px #ffffff, -1px -1px 2px #ffffff, 1px -1px 2px #ffffff, -1px 1px 2px #ffffff;
+      pointer-events: none;
+    }
+    /* Legenda */
+    .legend {
+      line-height: 22px;
+      color: #334155;
+      background: rgba(255, 255, 255, 0.96);
+      padding: 10px 14px;
+      border-radius: 10px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+      font-size: 12px;
+    }
+    .legend-item {
+      display: flex;
+      align-items: center;
+      margin-top: 4px;
+    }
+    .legend-color {
       width: 16px;
       height: 16px;
-      float: left;
       margin-right: 8px;
-      opacity: 0.85;
-      border-radius: 3px;
+      border-radius: 4px;
+      background: #3b82f6;
+      opacity: 0.7;
+    }
+    .legend-line {
+      width: 16px;
+      height: 0;
+      margin-right: 8px;
+      border-bottom: 2px dashed #1e293b;
     }
   </style>
 </head>
@@ -60,10 +103,10 @@
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 
   <script>
-    // 1. Inisialisasi Peta (Pusat koordinat di Kabupaten Purwakarta)
+    // 1. Inisialisasi Peta di Kabupaten Purwakarta
     const map = L.map('map').setView([-6.5569, 107.4433], 11);
 
-    // 2. Pilihan Basemap (Peta Dasar)
+    // 2. Pilihan Peta Dasar (Basemap)
     const osm = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
       maxZoom: 19,
       attribution: '&copy; OpenStreetMap contributors'
@@ -74,67 +117,103 @@
       attribution: 'Tiles &copy; Esri'
     });
 
-    // Kontrol Layer Basemap
-    const baseMaps = {
-      "Peta Jalan (OSM)": osm,
-      "Citra Satelit": satelit
-    };
-    L.control.layers(baseMaps).addTo(map);
+    const petaTerang = L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
+      maxZoom: 19,
+      attribution: '&copy; OpenStreetMap &copy; CARTO'
+    });
 
-    // 3. Fungsi Pewarnaan Otomatis per Kecamatan
-    function getColor(namaKecamatan) {
-      const colors = [
-        '#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6',
-        '#ec4899', '#14b8a6', '#f97316', '#6366f1', '#84cc16',
-        '#06b6d4', '#eab308', '#d946ef', '#0ea5e9', '#22c55e',
-        '#e11d48', '#64748b'
+    L.control.layers({
+      "Peta Jalan (OSM)": osm,
+      "Peta Terang (Minimalis)": petaTerang,
+      "Citra Satelit": satelit
+    }).addTo(map);
+
+    // 3. Daftar 17 Kecamatan di Kabupaten Purwakarta
+    const daftarKecamatan = [
+      "Babakancikao", "Bojong", "Bungursari", "Campaka", "Cibatu",
+      "Darangdan", "Jatiluhur", "Kiarapedes", "Maniis", "Pasawahan",
+      "Plered", "Pondoksalam", "Purwakarta", "Sukasari", "Sukatani",
+      "Tegalwaru", "Wanayasa"
+    ];
+
+    // 4. Pewarnaan Otomatis & Konsisten
+    function getColor(nama) {
+      const palette = [
+        '#2563eb', '#059669', '#d97706', '#dc2626', '#7c3aed',
+        '#db2777', '#0d9488', '#ea580c', '#4f46e5', '#65a30d',
+        '#0284c7', '#ca8a04', '#c026d3', '#0891b2', '#16a34a',
+        '#e11d48', '#475569'
       ];
       let hash = 0;
-      for (let i = 0; i < namaKecamatan.length; i++) {
-        hash = namaKecamatan.charCodeAt(i) + ((hash << 5) - hash);
+      for (let i = 0; i < nama.length; i++) {
+        hash = nama.charCodeAt(i) + ((hash << 5) - hash);
       }
-      return colors[Math.abs(hash) % colors.length];
+      return palette[Math.abs(hash) % palette.length];
     }
 
-    // 4. Styling Batas Wilayah
+    function getNamaKecamatan(props) {
+      return props.WADMKC || props.NAMOBJ || props.district || props.kecamatan || props.name || "Wilayah";
+    }
+
     function styleWilayah(feature) {
-      // Sesuaikan properti nama kecamatan dengan file GeoJSON Anda (misal: WADMKC, NAMOBJ, atau kecamatan)
-      const nama = feature.properties.WADMKC || feature.properties.NAMOBJ || feature.properties.kecamatan || "Wilayah";
+      const nama = getNamaKecamatan(feature.properties);
       return {
         fillColor: getColor(nama),
         weight: 2,
         opacity: 1,
-        color: '#ffffff', // Garis batas antar kecamatan
-        dashArray: '3',
+        color: '#ffffff',
+        dashArray: '4',
         fillOpacity: 0.55
       };
     }
 
-    // 5. Panel Informasi Interaktif (Pojok Kanan Atas)
-    const info = L.control();
+    // 5. Panel Informasi & Dropdown Pilih Kecamatan
+    const info = L.control({ position: 'topright' });
     info.onAdd = function () {
-      this._div = L.DomUtil.create('div', 'info-panel');
-      this.update();
-      return this._div;
-    };
-    info.update = function (props) {
-      const namaKec = props ? (props.WADMKC || props.NAMOBJ || props.kecamatan || '-') : null;
-      const kode = props ? (props.KDEPUM || props.kode || '-') : null;
+      const container = L.DomUtil.create('div');
       
-      this._div.innerHTML = '<h4>Peta Administrasi Purwakarta</h4>' + (props
-        ? `<b>Kecamatan: ${namaKec}</b><br/>Kode Wilayah: ${kode}`
-        : 'Arahkan kursor atau klik pada wilayah kecamatan');
+      this._div = L.DomUtil.create('div', 'info-panel', container);
+      this.update();
+
+      const filterDiv = L.DomUtil.create('div', 'filter-box', container);
+      let optionsHTML = '<option value="">-- Pilih Kecamatan (17 Wilayah) --</option>';
+      daftarKecamatan.forEach(kec => {
+        optionsHTML += `<option value="${kec.toLowerCase()}">Kec. ${kec}</option>`;
+      });
+      filterDiv.innerHTML = `<select id="pilih-kecamatan">${optionsHTML}</select>`;
+      
+      // Mencegah klik dropdown menggeser peta
+      L.DomEvent.disableClickPropagation(container);
+      return container;
+    };
+
+    info.update = function (props) {
+      if (props) {
+        const nama = getNamaKecamatan(props);
+        const kode = props.KDEPUM || props.district_code || '32.14';
+        this._div.innerHTML = `
+          <h4>Kabupaten Purwakarta</h4>
+          <strong>Kecamatan ${nama}</strong><br>
+          <span style="font-size:12px; color:#64748b;">Kode Wilayah: ${kode}</span>
+        `;
+      } else {
+        this._div.innerHTML = `
+          <h4>Peta Administrasi Purwakarta</h4>
+          <span style="font-size:13px;">Arahkan kursor atau klik kecamatan untuk melihat detail batas wilayah.</span>
+        `;
+      }
     };
     info.addTo(map);
 
-    // 6. Interaksi Hover & Klik pada Poligon Kecamatan
+    // 6. Logika Interaksi Peta
     let geojsonLayer;
+    const layerMap = {};
 
     function highlightFeature(e) {
       const layer = e.target;
       layer.setStyle({
         weight: 3,
-        color: '#1e293b',
+        color: '#0f172a',
         dashArray: '',
         fillOpacity: 0.75
       });
@@ -143,7 +222,7 @@
     }
 
     function resetHighlight(e) {
-      geojsonLayer.resetStyle(e.target);
+      if (geojsonLayer) geojsonLayer.resetStyle(e.target);
       info.update();
     }
 
@@ -152,9 +231,23 @@
     }
 
     function onEachFeature(feature, layer) {
-      const nama = feature.properties.WADMKC || feature.properties.NAMOBJ || feature.properties.kecamatan || "Kecamatan";
-      layer.bindPopup(`<strong>Kecamatan ${nama}</strong><br>Kabupaten Purwakarta`);
-      
+      const nama = getNamaKecamatan(feature.properties);
+      layerMap[nama.toLowerCase()] = layer;
+
+      layer.bindPopup(`
+        <div style="text-align:center;">
+          <strong style="font-size:14px; color:#1e3a8a;">Kecamatan ${nama}</strong><br>
+          <span style="font-size:12px; color:#475569;">Kabupaten Purwakarta, Jawa Barat</span>
+        </div>
+      `);
+
+      // Tambahkan label teks permanen di tengah kecamatan
+      layer.bindTooltip(nama, {
+        permanent: true,
+        direction: 'center',
+        className: 'kecamatan-label'
+      });
+
       layer.on({
         mouseover: highlightFeature,
         mouseout: resetHighlight,
@@ -162,69 +255,54 @@
       });
     }
 
-    // 7. Memuat Data Batas Kecamatan (File GeoJSON)
-    // Pastikan Anda mengunggah file 'purwakarta_kecamatan.geojson' ke repositori yang sama
-    fetch('purwakarta_kecamatan.geojson')
-      .then(response => {
-        if (!response.ok) throw new Error('File GeoJSON tidak ditemukan');
-        return response.json();
-      })
-      .then(data => {
-        geojsonLayer = L.geoJSON(data, {
-          style: styleWilayah,
-          onEachFeature: onEachFeature
-        }).addTo(map);
-        
-        // Otomatis menyesuaikan zoom peta ke seluruh batas Purwakarta
-        map.fitBounds(geojsonLayer.getBounds());
-      })
-      .catch(error => {
-        console.warn('Memuat data contoh sementara karena file GeoJSON belum diunggah:', error);
-        
-        // Data Poligon Contoh Sementara (Agar peta tetap tampil saat pertama kali dicoba)
-        const contohGeoJSON = {
-          "type": "FeatureCollection",
-          "features": [
-            {
-              "type": "Feature",
-              "properties": { "WADMKC": "Purwakarta (Contoh Area)", "KDEPUM": "32.14.01" },
-              "geometry": {
-                "type": "Polygon",
-                "coordinates": [[
-                  [107.420, -6.520], [107.470, -6.520],
-                  [107.470, -6.580], [107.420, -6.580],
-                  [107.420, -6.520]
-                ]]
-              }
-            },
-            {
-              "type": "Feature",
-              "properties": { "WADMKC": "Jatiluhur (Contoh Area)", "KDEPUM": "32.14.02" },
-              "geometry": {
-                "type": "Polygon",
-                "coordinates": [[
-                  [107.370, -6.510], [107.420, -6.510],
-                  [107.420, -6.570], [107.370, -6.570],
-                  [107.370, -6.510]
-                ]]
-              }
-            }
-          ]
-        };
+    // Event saat pengguna memilih kecamatan dari dropdown
+    document.addEventListener('change', function(e) {
+      if (e.target && e.target.id === 'pilih-kecamatan') {
+        const val = e.target.value;
+        if (val && layerMap[val]) {
+          const targetLayer = layerMap[val];
+          map.fitBounds(targetLayer.getBounds());
+          targetLayer.openPopup();
+          info.update(targetLayer.feature.properties);
+        }
+      }
+    });
 
-        geojsonLayer = L.geoJSON(contohGeoJSON, {
-          style: styleWilayah,
-          onEachFeature: onEachFeature
-        }).addTo(map);
+    // 7. Memuat Data Batas Kecamatan (Prioritas file lokal, fallback ke data publik Indonesia)
+    const sumberLokal = 'purwakarta_kecamatan.geojson';
+    const sumberPublik = 'https://raw.githubusercontent.com/superpikar/indonesia-geojson/master/indonesia-provinsi-kota-kecamatan/3214.json';
+
+    function renderGeoJSON(data) {
+      geojsonLayer = L.geoJSON(data, {
+        style: styleWilayah,
+        onEachFeature: onEachFeature
+      }).addTo(map);
+      map.fitBounds(geojsonLayer.getBounds());
+    }
+
+    fetch(sumberLokal)
+      .then(res => {
+        if (!res.ok) throw new Error('File lokal tidak ada, mengambil dari repositori publik...');
+        return res.json();
+      })
+      .then(data => renderGeoJSON(data))
+      .catch(() => {
+        // Mengambil batas 17 kecamatan Kab. Purwakarta (Kode BPS 3214) secara otomatis
+        fetch(sumberPublik)
+          .then(res => res.json())
+          .then(data => renderGeoJSON(data))
+          .catch(err => console.error('Gagal memuat batas kecamatan:', err));
       });
 
-    // 8. Legenda Peta
+    // 8. Legenda
     const legend = L.control({ position: 'bottomright' });
     legend.onAdd = function () {
       const div = L.DomUtil.create('div', 'legend');
-      div.innerHTML = '<strong>Keterangan</strong><br>' +
-        '<i style="background: #3b82f6"></i> Wilayah Kecamatan<br>' +
-        '<span style="border-bottom: 2px dashed #666; display:inline-block; width:16px; margin-right:8px;"></span> Batas Kecamatan';
+      div.innerHTML = `
+        <strong>Legenda Peta</strong>
+        <div class="legend-item"><div class="legend-color"></div> Wilayah Kecamatan (17)</div>
+        <div class="legend-item"><div class="legend-line"></div> Batas Administrasi Kecamatan</div>
+      `;
       return div;
     };
     legend.addTo(map);
