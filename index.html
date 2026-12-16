@@ -46,12 +46,22 @@
     }
     .filter-box select {
       width: 100%;
-      padding: 6px 8px;
+      padding: 7px 8px;
       border-radius: 6px;
       border: 1px solid #cbd5e1;
       font-size: 13px;
       color: #334155;
       outline: none;
+    }
+    /* Status Loading */
+    #status-badge {
+      margin-top: 8px;
+      font-size: 12px;
+      padding: 6px 10px;
+      border-radius: 6px;
+      background: #eff6ff;
+      color: #1d4ed8;
+      border: 1px solid #bfdbfe;
     }
     /* Label Nama Kecamatan di Peta */
     .kecamatan-label {
@@ -126,7 +136,7 @@
       "Peta Jalan (OSM)": osm,
       "Peta Terang (Minimalis)": petaTerang,
       "Citra Satelit": satelit
-    }).addTo(map);
+    }, null, { position: 'topleft' }).addTo(map);
 
     // 3. Daftar 17 Kecamatan di Kabupaten Purwakarta
     const daftarKecamatan = [
@@ -151,19 +161,20 @@
       return palette[Math.abs(hash) % palette.length];
     }
 
+    // Ekstrak nama kecamatan dari berbagai format properti GeoJSON Indonesia
     function getNamaKecamatan(props) {
-      return props.WADMKC || props.NAMOBJ || props.district || props.kecamatan || props.name || "Wilayah";
+      return props.WADMKC || props.NAMOBJ || props.district || props.kecamatan || props.NAME_3 || props.name || "Wilayah";
     }
 
     function styleWilayah(feature) {
       const nama = getNamaKecamatan(feature.properties);
       return {
         fillColor: getColor(nama),
-        weight: 2,
+        weight: 2.5,
         opacity: 1,
-        color: '#ffffff',
+        color: '#1e293b',
         dashArray: '4',
-        fillOpacity: 0.55
+        fillOpacity: 0.45
       };
     }
 
@@ -180,9 +191,11 @@
       daftarKecamatan.forEach(kec => {
         optionsHTML += `<option value="${kec.toLowerCase()}">Kec. ${kec}</option>`;
       });
-      filterDiv.innerHTML = `<select id="pilih-kecamatan">${optionsHTML}</select>`;
+      filterDiv.innerHTML = `
+        <select id="pilih-kecamatan">${optionsHTML}</select>
+        <div id="status-badge">Memuat batas wilayah kecamatan...</div>
+      `;
       
-      // Mencegah klik dropdown menggeser peta
       L.DomEvent.disableClickPropagation(container);
       return container;
     };
@@ -190,7 +203,7 @@
     info.update = function (props) {
       if (props) {
         const nama = getNamaKecamatan(props);
-        const kode = props.KDEPUM || props.district_code || '32.14';
+        const kode = props.KDEPUM || props.KDCPUM || props.district_code || props.CC_3 || '32.14';
         this._div.innerHTML = `
           <h4>Kabupaten Purwakarta</h4>
           <strong>Kecamatan ${nama}</strong><br>
@@ -212,10 +225,10 @@
     function highlightFeature(e) {
       const layer = e.target;
       layer.setStyle({
-        weight: 3,
+        weight: 3.5,
         color: '#0f172a',
         dashArray: '',
-        fillOpacity: 0.75
+        fillOpacity: 0.7
       });
       layer.bringToFront();
       info.update(layer.feature.properties);
@@ -232,7 +245,7 @@
 
     function onEachFeature(feature, layer) {
       const nama = getNamaKecamatan(feature.properties);
-      layerMap[nama.toLowerCase()] = layer;
+      layerMap[nama.toLowerCase().trim()] = layer;
 
       layer.bindPopup(`
         <div style="text-align:center;">
@@ -241,7 +254,6 @@
         </div>
       `);
 
-      // Tambahkan label teks permanen di tengah kecamatan
       layer.bindTooltip(nama, {
         permanent: true,
         direction: 'center',
@@ -268,31 +280,93 @@
       }
     });
 
-    // 7. Memuat Data Batas Kecamatan (Prioritas file lokal, fallback ke data publik Indonesia)
-    const sumberLokal = 'purwakarta_kecamatan.geojson';
-    const sumberPublik = 'https://raw.githubusercontent.com/superpikar/indonesia-geojson/master/indonesia-provinsi-kota-kecamatan/3214.json';
+    // 7. Daftar Sumber GeoJSON Kecamatan Indonesia (Dengan Sistem Cadangan Otomatis)
+    const sumberData = [
+      'purwakarta_kecamatan.geojson', // 1. Cek file lokal di repo Anda dulu
+      'https://raw.githubusercontent.com/ans-4175/peta-indonesia-geojson/master/indonesia-kecamatan.geojson', // 2. Dataset Kecamatan Nasional
+      'https://raw.githubusercontent.com/superpikar/indonesia-geojson/master/indonesia-province-simple.json' // 3. Cadangan
+    ];
 
-    function renderGeoJSON(data) {
+    function setStatus(pesan, sukses = true) {
+      const badge = document.getElementById('status-badge');
+      if (!badge) return;
+      badge.textContent = pesan;
+      badge.style.background = sukses ? '#ecfdf5' : '#fef2f2';
+      badge.style.color = sukses ? '#047857' : '#b91c1c';
+      badge.style.borderColor = sukses ? '#a7f3d0' : '#fecaca';
+    }
+
+    // Filter khusus fitur wilayah Kabupaten Purwakarta
+    function filterPurwakarta(geojson) {
+      if (!geojson || !geojson.features) return null;
+      
+      const filtered = geojson.features.filter(f => {
+        const p = f.properties || {};
+        const kab = (p.WADMKK || p.NAMOBJ_KAB || p.regency || p.NAME_2 || p.kabupaten || '').toString().toLowerCase();
+        const kode = (p.KDPKAB || p.KDCPUM || p.regency_code || p.CC_3 || '').toString();
+        const kec = getNamaKecamatan(p).toLowerCase().trim();
+
+        // Cocokkan berdasarkan nama kabupaten "purwakarta" atau kode BPS "3214" / "32.14"
+        if (kab.includes('purwakarta') || kode.startsWith('3214') || kode.startsWith('32.14')) {
+          return true;
+        }
+        // Jika metadata kabupaten kosong, cocokkan dengan daftar 17 kecamatan Purwakarta
+        if (!kab && daftarKecamatan.map(k => k.toLowerCase()).includes(kec)) {
+          return true;
+        }
+        return false;
+      });
+
+      return filtered.length > 0 ? { type: 'FeatureCollection', features: filtered } : null;
+    }
+
+    async function muatPetaPurwakarta() {
+      // Coba ambil dari file lokal terlebih dahulu
+      try {
+        const resLokal = await fetch('purwakarta_kecamatan.geojson');
+        if (resLokal.ok) {
+          const dataLokal = await resLokal.json();
+          tampilkanLayer(dataLokal, 'Data lokal dimuat');
+          return;
+        }
+      } catch (e) {}
+
+      // Jika belum ada file lokal, ambil dari dataset GeoJSON publik dan filter Kab. Purwakarta
+      const urls = [
+        'https://raw.githubusercontent.com/ans-4175/peta-indonesia-geojson/master/indonesia-kecamatan.geojson',
+        'https://raw.githubusercontent.com/Alf-Anas/batas-administrasi-indonesia/main/Kecamatan_Indonesia.geojson'
+      ];
+
+      for (const url of urls) {
+        try {
+          const res = await fetch(url);
+          if (!res.ok) continue;
+          const rawData = await res.json();
+          const dataPurwakarta = filterPurwakarta(rawData);
+          
+          if (dataPurwakarta && dataPurwakarta.features.length > 0) {
+            tampilkanLayer(dataPurwakarta, `Berhasil memuat ${dataPurwakarta.features.length} kecamatan`);
+            return;
+          }
+        } catch (err) {
+          console.warn('Gagal mengambil dari:', url);
+        }
+      }
+
+      setStatus('Gagal memuat batas otomatis. Unggah file purwakarta_kecamatan.geojson', false);
+    }
+
+    function tampilkanLayer(data, pesanStatus) {
       geojsonLayer = L.geoJSON(data, {
         style: styleWilayah,
         onEachFeature: onEachFeature
       }).addTo(map);
+      
       map.fitBounds(geojsonLayer.getBounds());
+      setStatus(pesanStatus, true);
     }
 
-    fetch(sumberLokal)
-      .then(res => {
-        if (!res.ok) throw new Error('File lokal tidak ada, mengambil dari repositori publik...');
-        return res.json();
-      })
-      .then(data => renderGeoJSON(data))
-      .catch(() => {
-        // Mengambil batas 17 kecamatan Kab. Purwakarta (Kode BPS 3214) secara otomatis
-        fetch(sumberPublik)
-          .then(res => res.json())
-          .then(data => renderGeoJSON(data))
-          .catch(err => console.error('Gagal memuat batas kecamatan:', err));
-      });
+    muatPetaPurwakarta();
 
     // 8. Legenda
     const legend = L.control({ position: 'bottomright' });
